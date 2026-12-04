@@ -1,0 +1,447 @@
+
+import { useEffect, useState } from "react";
+import {
+  History,
+  Search,
+  FileText,
+  Shield,
+  Eye,
+  X,
+  Loader2,
+  AlertTriangle,
+  Download,
+  Clock,
+  CheckCircle,
+  XCircle
+} from "lucide-react";
+import { jsPDF } from "jspdf";
+
+function FraudReportHistory() {
+  const [reports, setReports] = useState([]);
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [selectedReport, setSelectedReport] = useState(null);
+
+  useEffect(() => {
+    const fetchReports = async () => {
+      try {
+        const response = await fetch(
+          "http://localhost:5000/api/fraud-reports",
+          {
+            headers: {
+              Authorization: `Bearer ${localStorage.getItem("token")}`
+            }
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Unable to fetch reports.");
+        }
+
+        setReports(data.reports || []);
+      } catch (err) {
+        setError(err.message || "Something went wrong.");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchReports();
+  }, []);
+
+  const getReportStatus = (status) => {
+    return status || "Submitted";
+  };
+
+  const getStatusIcon = (status) => {
+    switch (getReportStatus(status)) {
+      case "Under Review":
+        return <Clock size={14} />;
+      case "Resolved":
+        return <CheckCircle size={14} />;
+      case "Rejected":
+        return <XCircle size={14} />;
+      default:
+        return <FileText size={14} />;
+    }
+  };
+
+  const filteredReports = reports.filter((report) =>
+    `${report.reportId} ${report.fraudType} ${report.description} ${getReportStatus(report.status)}`
+      .toLowerCase()
+      .includes(search.toLowerCase())
+  );
+
+  // Download Fraud Report PDF
+  const handleDownloadPDF = () => {
+    if (!selectedReport) {
+      alert("Please select a report first.");
+      return;
+    }
+
+    try {
+      const report = selectedReport;
+      const doc = new jsPDF();
+
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 20;
+      let y = 25;
+
+      doc.setFillColor(25, 22, 55);
+      doc.rect(0, 0, pageWidth, 48, "F");
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(22);
+      doc.text("CyberShield AI", margin, 22);
+
+      doc.setFontSize(14);
+      doc.text("Fraud Incident Report", margin, 35);
+
+      y = 62;
+
+      doc.setDrawColor(139, 92, 246);
+      doc.setLineWidth(1);
+      doc.line(margin, y, pageWidth - margin, y);
+
+      y += 15;
+
+      const addDetail = (label, value) => {
+        const safeValue =
+          value !== undefined && value !== null && String(value).trim() !== ""
+            ? String(value)
+            : "Not provided";
+
+        const lines = doc.splitTextToSize(
+          safeValue,
+          pageWidth - margin * 2
+        );
+
+        const requiredHeight = 15 + lines.length * 6;
+
+        if (y + requiredHeight > pageHeight - 25) {
+          doc.addPage();
+          y = 25;
+        }
+
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(11);
+        doc.setTextColor(100, 75, 170);
+        doc.text(label, margin, y);
+
+        y += 7;
+
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(11);
+        doc.setTextColor(35, 35, 45);
+        doc.text(lines, margin, y);
+
+        y += lines.length * 6 + 9;
+      };
+
+      addDetail("Report ID", report.reportId);
+      addDetail("Fraud Type", report.fraudType);
+
+      addDetail(
+        "Report Status",
+        getReportStatus(report.status)
+      );
+
+      addDetail(
+        "Financial Loss",
+        `INR ${Number(report.amount || 0).toLocaleString("en-IN")}`
+      );
+
+      addDetail(
+        "Incident Date",
+        report.date
+          ? new Date(report.date).toLocaleDateString("en-IN")
+          : "Not provided"
+      );
+
+      addDetail(
+        "Suspected Contact",
+        report.contact || "Not provided"
+      );
+
+      addDetail(
+        "Incident Description",
+        report.description
+      );
+
+      addDetail(
+        "Submitted On",
+        report.createdAt
+          ? new Date(report.createdAt).toLocaleString("en-IN")
+          : "Not provided"
+      );
+
+      const totalPages = doc.internal.getNumberOfPages();
+
+      for (let i = 1; i <= totalPages; i++) {
+        doc.setPage(i);
+
+        doc.setDrawColor(200, 190, 225);
+        doc.line(
+          margin,
+          pageHeight - 18,
+          pageWidth - margin,
+          pageHeight - 18
+        );
+
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(9);
+        doc.setTextColor(120, 120, 130);
+
+        doc.text(
+          "Generated by CyberShield AI",
+          margin,
+          pageHeight - 10
+        );
+
+        doc.text(
+          `Page ${i} of ${totalPages}`,
+          pageWidth - margin,
+          pageHeight - 10,
+          { align: "right" }
+        );
+      }
+
+      doc.save(`${report.reportId || "Fraud-Report"}.pdf`);
+
+    } catch (err) {
+      console.error("PDF Download Error:", err);
+      alert("Unable to generate PDF. Please try again.");
+    }
+  };
+
+  return (
+    <div className="dashboard-content fraud-history-page">
+      <div className="welcome-section">
+        <div>
+          <h1>Fraud Report History</h1>
+          <p>View and manage your previously submitted fraud reports.</p>
+        </div>
+
+        <div className="welcome-icon">
+          <History size={30} />
+        </div>
+      </div>
+
+      <div className="history-stats">
+        <div className="history-stat-card">
+          <FileText size={22} />
+          <div>
+            <h3>{reports.length}</h3>
+            <p>Total Reports</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="history-card">
+        <div className="history-toolbar">
+          <div>
+            <h2>Submitted Reports</h2>
+            <p>Your saved fraud incident reports</p>
+          </div>
+
+          <div className="history-search">
+            <Search size={18} />
+            <input
+              type="text"
+              placeholder="Search reports..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="history-empty">
+            <Loader2 className="loading-spinner" size={30} />
+            <p>Loading reports...</p>
+          </div>
+        ) : error ? (
+          <div className="history-empty">
+            <AlertTriangle size={30} />
+            <p>{error}</p>
+          </div>
+        ) : filteredReports.length === 0 ? (
+          <div className="history-empty">
+            <FileText size={35} />
+            <p>
+              {search
+                ? "No matching reports found."
+                : "No fraud reports found."}
+            </p>
+          </div>
+        ) : (
+          <div className="history-table-wrapper">
+            <table className="history-table">
+              <thead>
+                <tr>
+                  <th>Report ID</th>
+                  <th>Fraud Type</th>
+                  <th>Financial Loss</th>
+                  <th>Incident Date</th>
+                  <th>Submitted On</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {filteredReports.map((report) => (
+                  <tr key={report._id}>
+                    <td>
+                      <strong>{report.reportId}</strong>
+                    </td>
+                    <td>{report.fraudType}</td>
+                    <td>
+                      INR {Number(report.amount).toLocaleString("en-IN")}
+                    </td>
+                    <td>
+                      {new Date(report.date).toLocaleDateString("en-IN")}
+                    </td>
+                    <td>
+                      {new Date(report.createdAt).toLocaleDateString("en-IN")}
+                    </td>
+                    <td>
+                      <span
+                        className={`fraud-status-badge ${getReportStatus(report.status).toLowerCase().replace(/\s+/g, "-")}`}
+                      >
+                        {getStatusIcon(report.status)}
+                        {getReportStatus(report.status)}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        className="scan-view-btn"
+                        onClick={() => setSelectedReport(report)}
+                      >
+                        <Eye size={15} />
+                        View
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {selectedReport && (
+        <div
+          className="scan-modal-overlay"
+          onClick={() => setSelectedReport(null)}
+        >
+          <div
+            className="scan-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="scan-modal-header">
+              <div>
+                <h2>
+                  <Shield size={21} />
+                  Fraud Incident Report
+                </h2>
+                <p>Report ID: {selectedReport.reportId}</p>
+              </div>
+
+              <button
+                className="scan-modal-close"
+                onClick={() => setSelectedReport(null)}
+              >
+                <X size={21} />
+              </button>
+            </div>
+
+            <div className="generated-report-grid">
+              <div>
+                <span>Fraud Type</span>
+                <strong>{selectedReport.fraudType}</strong>
+              </div>
+
+              <div>
+                <span>Financial Loss</span>
+                <strong>
+                  INR {Number(selectedReport.amount).toLocaleString("en-IN")}
+                </strong>
+              </div>
+
+              <div>
+                <span>Incident Date</span>
+                <strong>
+                  {new Date(selectedReport.date).toLocaleDateString("en-IN")}
+                </strong>
+              </div>
+
+              <div>
+                <span>Suspected Contact</span>
+                <strong>
+                  {selectedReport.contact || "Not provided"}
+                </strong>
+              </div>
+            </div>
+
+            <div className="fraud-report-status-detail">
+              <span>Current Report Status</span>
+              <strong
+                className={`fraud-status-badge ${getReportStatus(selectedReport.status).toLowerCase().replace(/\s+/g, "-")}`}
+              >
+                {getStatusIcon(selectedReport.status)}
+                {getReportStatus(selectedReport.status)}
+              </strong>
+            </div>
+
+            <div className="generated-report-description">
+              <h3>
+                <FileText size={18} />
+                Incident Description
+              </h3>
+              <p>{selectedReport.description}</p>
+            </div>
+
+            <p className="report-generated-time">
+              Submitted on:{" "}
+              {new Date(selectedReport.createdAt).toLocaleString("en-IN")}
+            </p>
+
+            <div
+              style={{
+                display: "flex",
+                gap: "12px",
+                marginTop: "20px",
+                flexWrap: "wrap"
+              }}
+            >
+              <button
+                className="generate-report-btn"
+                onClick={handleDownloadPDF}
+                style={{ flex: 1 }}
+              >
+                <Download size={17} />
+                Download PDF
+              </button>
+
+              <button
+                className="generate-report-btn"
+                onClick={() => setSelectedReport(null)}
+                style={{ flex: 1 }}
+              >
+                Close Report
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default FraudReportHistory;
